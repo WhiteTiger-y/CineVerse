@@ -15,7 +15,7 @@ beautifulsoup4
 
 # Database & Authentication
 sqlalchemy
-psycopg2-binary
+psycopg[binary]
 passlib[bcrypt]>=1.7.4
 bcrypt==4.0.1
 itsdangerous

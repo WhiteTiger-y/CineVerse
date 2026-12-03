@@ -25,8 +25,11 @@ if db_url:
 
 # add your model's MetaData object here
 # for 'autogenerate' support
-# from Backend.database import Base
-from Backend.database import Base
+from Backend.database import Base, SQLALCHEMY_DATABASE_URL
+
+# Use the same normalised URL (psycopg v3 driver) as the app.
+# "%" must be escaped for configparser interpolation.
+config.set_main_option('sqlalchemy.url', SQLALCHEMY_DATABASE_URL.replace('%', '%%'))
 
 target_metadata = Base.metadata
 
