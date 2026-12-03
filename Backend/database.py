@@ -16,9 +16,12 @@ load_dotenv(dotenv_path=dotenv_path)
 SQLALCHEMY_DATABASE_URL = os.getenv("DATABASE_URL")
 if not SQLALCHEMY_DATABASE_URL:
     raise RuntimeError("DATABASE_URL environment variable is not set")
-# SQLAlchemy 2.x no longer accepts the legacy "postgres://" scheme
-if SQLALCHEMY_DATABASE_URL.startswith("postgres://"):
-    SQLALCHEMY_DATABASE_URL = SQLALCHEMY_DATABASE_URL.replace("postgres://", "postgresql://", 1)
+# Normalise to the psycopg (v3) driver, which is what requirements.txt installs.
+# This also handles the legacy "postgres://" scheme that SQLAlchemy 2.x rejects.
+for _prefix in ("postgres://", "postgresql://", "postgresql+psycopg2://"):
+    if SQLALCHEMY_DATABASE_URL.startswith(_prefix):
+        SQLALCHEMY_DATABASE_URL = "postgresql+psycopg://" + SQLALCHEMY_DATABASE_URL[len(_prefix):]
+        break
 
 # pool_pre_ping drops stale connections (e.g. after the free instance sleeps)
 engine = create_engine(SQLALCHEMY_DATABASE_URL, pool_pre_ping=True)
