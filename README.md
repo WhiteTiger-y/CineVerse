@@ -54,6 +54,14 @@ The project features a complete user authentication system, a futuristic "glassm
   - **Protected Routes:** The core chat and account pages are only accessible to authenticated users.
   - **Persistent Session:** Remembers the user's login status and chat history across page refreshes using `localStorage`.
 
+### Security
+
+  - **Brute-force protection:** login locks for 15 minutes after 5 wrong passwords; OTP codes are destroyed after 5 wrong guesses; per-IP limits on signup, login, OTP, password reset and availability checks.
+  - **Flood protection:** per-IP request limit on every endpoint, request-size limits, per-user and daily chat limits, and a cap on AI steps per message. Volumetric DDoS is absorbed by the hosting edge (Render/Cloudflare).
+  - **Secrets stay server-side:** API keys live only in backend environment variables; the AI agent has no tool that can read them, and its web tool can't reach private/internal addresses (SSRF protection).
+  - **Tokens:** signed JWTs with issuer/type checks and 1-hour expiry; password-reset links are single-use; OTPs are stored hashed.
+  - **Hardening:** strict CORS, security headers, API docs hidden in production, validated image uploads with server-generated filenames, and a Content-Security-Policy on the frontend.
+
 -----
 
 ## 🛠️ Tech Stack
@@ -111,10 +119,20 @@ To get a local copy up and running, follow these steps.
     DATABASE_URL="YOUR_SUPABASE_POSTGRES_URL_(Transaction_Pooler)"
     PINECONE_API_KEY="YOUR_PINECONE_API_KEY"
     HUGGINGFACEHUB_API_TOKEN="YOUR_HUGGINGFACE_READ_TOKEN"
-    SECRET_KEY="A_LONG_RANDOM_SECRET_STRING_FOR_TOKENS"
-    BREVO_API_KEY="YOUR_BREVO_API_KEY"
+    SECRET_KEY="AT_LEAST_32_RANDOM_CHARACTERS"   # python -c "import secrets; print(secrets.token_urlsafe(48))"
+    BREVO_API_KEY="YOUR_BREVO_API_KEY"            # an API key (xkeysib-...), not an SMTP key
     SENDER_EMAIL="YOUR_VERIFIED_SENDER_EMAIL"
+    FRONTEND_URL="https://your-frontend.example.com"  # used in reset emails and as the allowed CORS origin
+
+    # Optional
+    ALLOWED_ORIGINS="https://a.example.com,https://b.example.com"  # overrides FRONTEND_URL for CORS
+    ALLOW_LOCALHOST_ORIGINS=true      # local development only
+    REDIS_URL="redis://..."           # shared rate limits across instances
+    GLOBAL_RATE_LIMIT_PER_MIN=120     # requests per IP per minute
+    ENABLE_DOCS=true                  # expose /docs (keep off in production)
     ```
+
+    The server refuses to start if `SECRET_KEY` is missing or shorter than 32 characters.
 
     ```sh
     # Run one-time setup scripts

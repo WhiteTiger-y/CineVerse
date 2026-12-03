@@ -1,16 +1,21 @@
 # backend/schemas.py
-from pydantic import BaseModel, EmailStr
 from typing import Optional
 
-# This defines the fields for creating a new user
-class UserCreate(BaseModel):
-    first_name: str
-    last_name: Optional[str] = None # last_name is optional
-    mobile_no: str
-    email: EmailStr
-    password: str
+from pydantic import BaseModel, EmailStr, Field
 
-# This defines the fields that will be returned by the API (never return the password)
+# Length limits on every input stop oversized payloads from reaching the
+# database, bcrypt or the LLM.
+
+
+class UserCreate(BaseModel):
+    first_name: str = Field(min_length=1, max_length=50)
+    last_name: Optional[str] = Field(default=None, max_length=50)
+    mobile_no: str = Field(min_length=6, max_length=20, pattern=r"^\+?[0-9 \-]{6,20}$")
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=64)
+
+
+# Returned by the API (never includes the password hash or OTP)
 class User(BaseModel):
     id: int
     first_name: str
@@ -18,47 +23,54 @@ class User(BaseModel):
     mobile_no: str
     username: str
     email: EmailStr
-    profile_pic_url: Optional[str] = None  # New field for profile picture URL
+    profile_pic_url: Optional[str] = None
     is_verified: bool
+
     class Config:
         from_attributes = True
 
-# --- Schemas for existing and future features ---
 
 class UserLogin(BaseModel):
-    identifier: str
-    password: str
+    identifier: str = Field(min_length=1, max_length=254)
+    password: str = Field(min_length=1, max_length=128)
+
 
 class EmailCheck(BaseModel):
-    email: str
+    email: str = Field(max_length=254)
+
 
 class ForgotPasswordRequest(BaseModel):
-    email: str
+    email: str = Field(max_length=254)
+
 
 class ResetPasswordRequest(BaseModel):
-    token: str
-    new_password: str
+    token: str = Field(min_length=1, max_length=512)
+    new_password: str = Field(min_length=8, max_length=64)
+
 
 class MobileCheck(BaseModel):
-    mobile_no: str
+    mobile_no: str = Field(max_length=20)
+
 
 class UsernameUpdate(BaseModel):
     user_id: int
-    new_username: str
+    new_username: str = Field(min_length=3, max_length=16)
+
 
 class PasswordUpdate(BaseModel):
     user_id: int
-    old_password: str
-    new_password: str
-    # Password policy: 8-64 chars, at least one letter and one digit
+    old_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=64)
 
-class ProfilePicUpdate(BaseModel):
-    user_id: int
-    url: str
 
 class VerifyOtpRequest(BaseModel):
-    identifier: str
-    otp_code: str
+    identifier: str = Field(min_length=1, max_length=254)
+    otp_code: str = Field(pattern=r"^\d{6}$")
+
 
 class ResendOtpRequest(BaseModel):
-    identifier: str
+    identifier: str = Field(min_length=1, max_length=254)
+
+
+class DeleteAccountRequest(BaseModel):
+    password: str = Field(min_length=1, max_length=128)

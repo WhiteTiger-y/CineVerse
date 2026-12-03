@@ -8,7 +8,7 @@ import MessageList from "../components/MessageList";
 import InputBar from "../components/InputBar";
 
 export default function ChatPage() {
-  const { user, logout } = useAuth();
+  const { user, ready, logout, authFetch } = useAuth();
   const router = useRouter();
 
   const [sessions, setSessions] = useState([]);
@@ -21,19 +21,14 @@ export default function ChatPage() {
 
   // Redirect if not logged in
   useEffect(() => {
-    if (!user) router.push("/login");
-  }, [user, router]);
+    if (ready && !user) router.push("/login");
+  }, [ready, user, router]);
 
   // Load sessions on mount
   useEffect(() => {
     const loadSessions = async () => {
       if (!user?.access_token) return;
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/chat/sessions`,
-        {
-          headers: { Authorization: `Bearer ${user.access_token}` },
-        }
-      );
+      const res = await authFetch(`/chat/sessions`);
       if (res.ok) {
         const data = await res.json();
         setSessions(data);
@@ -59,12 +54,9 @@ export default function ChatPage() {
   useEffect(() => {
     const loadMessages = async () => {
       if (!user?.access_token || !activeSessionId) return;
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/chat/messages?session_id=${encodeURIComponent(
+      const res = await authFetch(`/chat/messages?session_id=${encodeURIComponent(
           activeSessionId
-        )}`,
-        { headers: { Authorization: `Bearer ${user.access_token}` } }
-      );
+        )}`);
       if (res.ok) {
         const data = await res.json();
         const mapped = data.map((m) => ({
@@ -96,11 +88,9 @@ export default function ChatPage() {
     let sid = activeSessionId;
     if (!sid) {
       try {
-        const res = await fetch(
-          `${process.env.NEXT_PUBLIC_API_URL}/chat/session`,
+        const res = await authFetch(`/chat/session`,
           {
             method: "POST",
-            headers: { Authorization: `Bearer ${user.access_token}` },
           }
         );
         if (res.ok) {
@@ -108,10 +98,7 @@ export default function ChatPage() {
           sid = data.session_id;
           setActiveSessionId(sid);
           // refresh sessions list
-          const sessionsRes = await fetch(
-            `${process.env.NEXT_PUBLIC_API_URL}/chat/sessions`,
-            { headers: { Authorization: `Bearer ${user.access_token}` } }
-          );
+          const sessionsRes = await authFetch(`/chat/sessions`);
           if (sessionsRes.ok) setSessions(await sessionsRes.json());
         }
       } catch {}
@@ -123,20 +110,19 @@ export default function ChatPage() {
     setInput("");
     setIsLoading(true);
     try {
-      const response = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/chat`,
+      const response = await authFetch(`/chat`,
         {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            Authorization: `Bearer ${user.access_token}`,
           },
           body: JSON.stringify(payload),
         }
       );
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.detail || "Request failed");
+        const errorData = await response.json().catch(() => ({}));
+        const detail = typeof errorData.detail === "string" ? errorData.detail : "Request failed";
+        throw new Error(detail);
       }
       const botData = await response.json();
       setMessages((prev) => [...prev, { sender: "bot", text: botData.message }]);
@@ -157,11 +143,9 @@ export default function ChatPage() {
 
   const handleNewChat = async () => {
     if (!user?.access_token) return;
-    const res = await fetch(
-      `${process.env.NEXT_PUBLIC_API_URL}/chat/session`,
+    const res = await authFetch(`/chat/session`,
       {
         method: "POST",
-        headers: { Authorization: `Bearer ${user.access_token}` },
       }
     );
     if (res.ok) {
@@ -170,10 +154,7 @@ export default function ChatPage() {
       setMessages([
         { sender: "bot", text: "New chat started. How are you feeling today?" },
       ]);
-      const sessionsRes = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/chat/sessions`,
-        { headers: { Authorization: `Bearer ${user.access_token}` } }
-      );
+      const sessionsRes = await authFetch(`/chat/sessions`);
       if (sessionsRes.ok) setSessions(await sessionsRes.json());
     }
   };
@@ -181,11 +162,9 @@ export default function ChatPage() {
   const handleDeleteChat = async (sid) => {
     if (!user?.access_token) return;
     if (!confirm("Delete this chat? This cannot be undone.")) return;
-    const res = await fetch(
-      `${process.env.NEXT_PUBLIC_API_URL}/chat/session/${encodeURIComponent(sid)}`,
+    const res = await authFetch(`/chat/session/${encodeURIComponent(sid)}`,
       {
         method: "DELETE",
-        headers: { Authorization: `Bearer ${user.access_token}` },
       }
     );
     if (res.ok) {

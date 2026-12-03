@@ -8,6 +8,7 @@ export default function InputBar({ input, setInput, handleSendMessage }) {
           placeholder="Type your message..."
           value={input}
           onChange={(e) => setInput(e.target.value)}
+          maxLength={2000}
           className="flex-grow p-3 bg-black/30 text-white rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 placeholder-gray-500 border border-white/20"
         />
         {/* 2. The new floating "glass" button */}

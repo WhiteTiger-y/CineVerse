@@ -2,6 +2,14 @@
 import { motion } from 'framer-motion';
 import ReactMarkdown from 'react-markdown';
 
+// Bot replies can contain links from the web: open them in a new tab without
+// giving the target page a handle back to this window.
+const markdownComponents = {
+  a: ({ node, ...props }) => (
+    <a {...props} target="_blank" rel="noopener noreferrer nofollow" className="text-purple-300 underline" />
+  ),
+};
+
 export default function Message({ sender, text }) {
   const isUser = sender === 'user';
 
@@ -22,7 +30,7 @@ export default function Message({ sender, text }) {
         {isUser ? (
           <p className="leading-relaxed">{text}</p>
         ) : (
-          <ReactMarkdown className="prose prose-invert max-w-none leading-relaxed">{text}</ReactMarkdown>
+          <ReactMarkdown className="prose prose-invert max-w-none leading-relaxed" components={markdownComponents}>{text}</ReactMarkdown>
         )}
       </div>
     </motion.div>
