@@ -10,7 +10,7 @@ sys.path.insert(0, project_root)
 # ----------------------------------------------------
 
 import uvicorn
-from fastapi import FastAPI, Depends, HTTPException, Header, Request, UploadFile, File
+from fastapi import FastAPI, Depends, HTTPException, Header, UploadFile, File
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
@@ -58,7 +58,10 @@ class CustomHuggingFaceHubEmbeddings(Embeddings):
         return self._embed([text])[0]
 
 # --- Create Database Tables ---
-database.Base.metadata.create_all(bind=database.engine)
+try:
+    database.Base.metadata.create_all(bind=database.engine)
+except Exception as e:
+    print(f"Warning: could not create database tables at startup: {e}")
 
 # --- Initialize FastAPI App ---
 app = FastAPI()
@@ -296,33 +299,6 @@ def update_user_profile_pic(request: schemas.ProfilePicUpdate, db: Session = Dep
 # --- LangChain Agent Setup ---
 INDEX_NAME = "cineverse-ai"
 NAMESPACE = "movies"
-chat_histories = {} 
-
-# Initialize Models
-llm = ChatGoogleGenerativeAI(model="gemini-2.5-flash", temperature=0.4)
-
-# Initialize Custom Embedding Model
-embeddings = CustomHuggingFaceHubEmbeddings(
-    api_key=os.getenv("HUGGINGFACEHUB_API_TOKEN"),
-    model_name="sentence-transformers/all-MiniLM-L6-v2"
-)
-
-# Connect to the existing Pinecone index
-print(f"Connecting to Pinecone index '{INDEX_NAME}'...")
-vector_store = PineconeVectorStore.from_existing_index(
-    index_name=INDEX_NAME,
-    embedding=embeddings,
-    namespace=NAMESPACE
-)
-retriever = vector_store.as_retriever()
-print(f"Successfully connected to Pinecone, using namespace '{NAMESPACE}'.")
-
-# Define Agent Tools
-retriever_tool = create_retriever_tool(
-    retriever,
-    "movie_database_search",
-    "Searches and returns information about movies from a database."
-)
 
 def scrape_webpage(url: str) -> str:
     try:
@@ -332,14 +308,6 @@ def scrape_webpage(url: str) -> str:
         return "".join(doc.page_content for doc in docs)
     except Exception as e:
         return f"Error scraping website: {e}"
-
-web_scraper_tool = Tool(
-    name="web_scraper_tool",
-    func=scrape_webpage,
-    description="A tool to scrape a single webpage for very recent movies."
-)
-
-tools = [retriever_tool, web_scraper_tool]
 
 # Create Agent Prompt
 prompt_template = """
@@ -371,27 +339,60 @@ Previous conversation history:
 Question: {input}
 Thought:{agent_scratchpad}
 """
-prompt = PromptTemplate.from_template(prompt_template)
 
-# Create the agent and executor
-agent = create_react_agent(llm, tools, prompt)
-agent_executor = AgentExecutor(
-    agent=agent,
-    tools=tools,
-    verbose=True,
-    handle_parsing_errors=True
-)
+_agent_executor = None
+
+
+def get_agent_executor() -> AgentExecutor:
+    """Build the LangChain agent on first use so the server can start (and pass
+    Render's health check) even if an external AI service is misconfigured."""
+    global _agent_executor
+    if _agent_executor is not None:
+        return _agent_executor
+
+    llm = ChatGoogleGenerativeAI(model="gemini-2.5-flash", temperature=0.4)
+
+    embeddings = CustomHuggingFaceHubEmbeddings(
+        api_key=os.getenv("HUGGINGFACEHUB_API_TOKEN"),
+        model_name="sentence-transformers/all-MiniLM-L6-v2"
+    )
+
+    print(f"Connecting to Pinecone index '{INDEX_NAME}'...")
+    vector_store = PineconeVectorStore.from_existing_index(
+        index_name=INDEX_NAME,
+        embedding=embeddings,
+        namespace=NAMESPACE
+    )
+    retriever = vector_store.as_retriever()
+    print(f"Successfully connected to Pinecone, using namespace '{NAMESPACE}'.")
+
+    retriever_tool = create_retriever_tool(
+        retriever,
+        "movie_database_search",
+        "Searches and returns information about movies from a database."
+    )
+    web_scraper_tool = Tool(
+        name="web_scraper_tool",
+        func=scrape_webpage,
+        description="A tool to scrape a single webpage for very recent movies."
+    )
+    tools = [retriever_tool, web_scraper_tool]
+
+    prompt = PromptTemplate.from_template(prompt_template)
+    agent = create_react_agent(llm, tools, prompt)
+    _agent_executor = AgentExecutor(
+        agent=agent,
+        tools=tools,
+        verbose=True,
+        handle_parsing_errors=True
+    )
+    return _agent_executor
 
 
 # --- API Endpoints ---
 class ChatRequest(BaseModel):
     message: str
     session_id: str
-    # Optional context captured from browser (facial analysis, etc.)
-    mood: str | None = None
-    expression: str | None = None
-    age: int | None = None
-    gender: str | None = None
 
 @app.get("/")
 def read_root():
@@ -402,7 +403,7 @@ def health():
     return {"status": "ok"}
 
 @app.post("/chat")
-async def handle_chat(request: ChatRequest, db: Session = Depends(get_db), current=Depends(get_current_user), x_forwarded_for: str | None = Header(default=None)):
+async def handle_chat(request: ChatRequest, db: Session = Depends(get_db), current=Depends(get_current_user)):
     # Rate limiting per user
     rl_key = f"chat:{current.get('sub')}"
     if not security.rate_limit_ok(rl_key, max_requests=30, window_seconds=60):
@@ -423,20 +424,14 @@ async def handle_chat(request: ChatRequest, db: Session = Depends(get_db), curre
         else:
             chat_history.append(AIMessage(content=row.message))
 
-    # Inject optional user context to inform recommendations
-    context_bits = []
-    if request.mood:
-        context_bits.append(f"mood={request.mood}")
-    if request.expression:
-        context_bits.append(f"expression={request.expression}")
-    if request.age is not None:
-        context_bits.append(f"estimated_age={request.age}")
-    if request.gender:
-        context_bits.append(f"gender={request.gender}")
-    preface = f"Context (from user/device): {', '.join(context_bits)}\n" if context_bits else ""
+    try:
+        agent_executor = get_agent_executor()
+    except Exception as e:
+        print(f"Agent initialization failed: {e}")
+        raise HTTPException(status_code=503, detail="The AI service is temporarily unavailable. Please try again later.")
 
     response = await agent_executor.ainvoke({
-        "input": preface + request.message,
+        "input": request.message,
         "chat_history": chat_history,
     })
     output = response.get('output', "I'm sorry, I encountered an issue.")
@@ -524,5 +519,7 @@ def delete_chat_session(session_id: str, db: Session = Depends(get_db), current=
 
 # --- Main Entry Point ---
 if __name__ == "__main__":
-    print("Starting CineVerse AI server on http://127.0.0.1:8000")
-    uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=True)
+    port = int(os.getenv("PORT", "8000"))
+    host = os.getenv("HOST", "0.0.0.0")
+    print(f"Starting CineVerse AI server on http://{host}:{port}")
+    uvicorn.run("Backend.main:app", host=host, port=port)
