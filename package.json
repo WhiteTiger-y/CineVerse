@@ -1,6 +1,0 @@
-{
-  "dependencies": {
-    "@tensorflow-models/face-landmarks-detection": "^1.0.3",
-    "@tensorflow/tfjs": "^4.22.0"
-  }
-}

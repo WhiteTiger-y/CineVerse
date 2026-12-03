@@ -14,10 +14,14 @@ load_dotenv(dotenv_path=dotenv_path)
 
 # This line will now work because the .env file has been loaded
 SQLALCHEMY_DATABASE_URL = os.getenv("DATABASE_URL")
+if not SQLALCHEMY_DATABASE_URL:
+    raise RuntimeError("DATABASE_URL environment variable is not set")
+# SQLAlchemy 2.x no longer accepts the legacy "postgres://" scheme
+if SQLALCHEMY_DATABASE_URL.startswith("postgres://"):
+    SQLALCHEMY_DATABASE_URL = SQLALCHEMY_DATABASE_URL.replace("postgres://", "postgresql://", 1)
 
-
-
-engine = create_engine(SQLALCHEMY_DATABASE_URL)
+# pool_pre_ping drops stale connections (e.g. after the free instance sleeps)
+engine = create_engine(SQLALCHEMY_DATABASE_URL, pool_pre_ping=True)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()

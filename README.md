@@ -170,4 +170,3 @@ To get a local copy up and running, follow these steps.
 
       - **Database-Backed Chat History:** Store conversations in the database for a persistent, multi-device experience.
       - **Long-Term Movie Memory:** The agent will use the database to remember all movies suggested to a specific user to avoid repeats.
-      - **Facial Expression Reader:** Integrate a custom ML model to analyze a user's live webcam feed for an even deeper understanding of their mood.
